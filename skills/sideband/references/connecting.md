@@ -120,6 +120,8 @@ For `list_products`, `list_channels`, `list_pulses`, `list_fab_configs`, and
 Omit `cursor` to start at the first page; an empty string counts as omitted.
 A malformed cursor returns `invalid_cursor` with a `cursor` field error and
 recovery instructions. It does not silently restart pagination.
+`list_events` and `list_responses` also return `invalid_cursor` for a cursor that is not valid
+for the list, such as one issued before a server upgrade. Omit `cursor` to restart at the first page.
 
 ## Troubleshooting
 

@@ -86,14 +86,30 @@ review failed, the next such call returns the failure (`upstream_error` or
 review of the pulse runs for another saved draft, a call returns `review_in_progress`.
 When the saved draft changes after a call and before its review starts, the review does
 not run, and a call that waits for it returns `review_inputs_changed`.
-Each `validate_pulse` review that starts or runs again and each `monitor_pulse` call is a
+Each `validate_pulse` review and each `monitor_pulse` read that starts or runs again is a
 model-backed run that counts toward hourly budgets for the channel, for the user and for
-all of Sideband. Over a budget the call returns `rate_limited` with `retry_after_seconds` and
-`limit_scope` (`channel`, `user` or `deployment`), and nothing runs.
+all of Sideband. Its model cost also counts toward daily spending limits for the channel and
+for all of Sideband, which reset at 00:00 UTC. Over a budget or a limit the call returns
+`rate_limited` with `retry_after_seconds`, `limit_scope` (`channel`, `user` or `deployment`)
+and `limit_budget` (`runs_per_hour` or `model_spend_per_day`), and nothing runs.
+A `validate_pulse` review whose model input is over Sideband's size limit returns
+`input_too_large` with `input_bytes` and `limit_bytes`, and makes no model request. When
+the stored channel context and the saved draft are over the limit, the error names the
+larger in `part` (`channel_context` or `pulse_draft`) with `part_bytes`, and the review
+uses no budget: shorten that part with `update_channel_context` or `update_pulse`.
 `monitor_pulse` needs a published pulse (`published: true` in `get_pulse`): active,
 paused or archived. For a pulse with `published: false`, which includes a pulse published
 with intent `inactive`, the call returns `not_published`, and nothing runs. To stop
 delivery and still read results, publish with intent `pause`, not `inactive`.
+A `monitor_pulse` read can take longer than one call waits. The call waits up to about 40
+seconds; when the read is not done, the result has `status` `queued` or `running`, the
+`run` and a `message`, and the read continues on Sideband. A `monitor_pulse` call with the
+same `channel_id` and `pulse_id` joins that read while it runs, and returns its result
+when the read completes during the call (`run.reused` false). After the read completed, such
+a call returns that result for 10 minutes (`run.reused` true), while the pulse is not
+published again, paused, resumed or archived; `as_of` gives the time of the measurements,
+and later responses are not in it. A join or a reuse starts no second read. When the read failed, the next such
+call returns the failure, and a later call runs the read again.
 The channel's `pulse_editor_v2` flag selects the new review workflow when enabled
 and the legacy review when disabled or absent. Both return the same checklist result
 format. This flag does not block draft creation, updates, or publication through MCP.
@@ -130,6 +146,10 @@ they publish:
   not get the pulse. `delivery_warnings` says which clients those are.
 - `cold_start`, `growing_segment`, `shrinking_segment`, `new_competing_rule`:
   limits of the estimate itself.
+- `audience_not_counted` (in `warnings`): the count of the current audience
+  took too long, so `funnel` has no `segment_size_now` and no `conflict_rate`.
+  The reach numbers come from the replay but are not lowered for live pulses
+  that share a trigger, so they can be too high when such a pulse exists.
 
 A live pulse that shares a trigger with the draft counts as a competitor and
 lowers its reach; a pulse of the draft's own lineage does not. A draft that
@@ -144,6 +164,22 @@ live pulses.
 When `status` is `not_computed`, `reason` says why (a draft with validation
 errors, no targeting, or a user-property condition). Then no reach is known:
 say so, and do not estimate it from event counts.
+
+The new review uses the saved appearance, configured cooldowns and sampling.
+It interprets a short learning objective using product context and observed events.
+Do not ask the user to restate these facts or supply a detailed research brief.
+Try to correct content failures and concerns within the available review budget.
+Always propose the editable draft when quality findings remain. Show those findings
+and their suggested corrections. The user can correct the draft manually.
+Quality findings do not block saving. Invalid documents and unauthorized targeting
+remain errors. Saving does not publish the pulse.
+Unmeasured reach or exposure remains an evidence limit, not a content defect or a claimed pass.
+For a brief goal, infer a useful scope within the selected audience. Report normal
+cohort limits in the review summary, not as demands for a representative sample.
+Explicit audience or measurement requirements in the goal still apply.
+Console AI generation and refinement retain their review with the saved draft.
+The result page and editor show unresolved findings without another model call.
+Verification retains the full result. Manual changes mark the previous review stale.
 
 ## Questions
 
@@ -526,7 +562,7 @@ app's repository. It is read-only.
 
 - `get_channel_status` — `pulse_findings`: each active pulse that has a condition
   that limits what it can learn, with the fact and its counts
-  (`response_cap_reached`, `schedule_ended`, `never_selected`, `never_shown`,
+  (`response_cap_reached`, `schedule_ended`, `not_started`, `never_selected`, `never_shown`,
   `not_shown_recently`, `selected_not_shown`, `low_response_volume`). An active
   pulse with no finding is not listed. A finding is a fact, not a verdict on
   the question or its timing. `low_response_volume` uses the same limit as the
@@ -534,13 +570,18 @@ app's repository. It is read-only.
   the last 21 days. Accept a code that is not in this list: its `message` says what it
   means. A listed pulse also has `delivery_warnings`, the limits its
   configuration gives, which can be the cause of a finding. Findings are read
-  on each call; `pulse_findings_computed_at` is the time of the read
+  on each call; `pulse_findings_computed_at` is the time of the read. A paused
+  pulse has no findings and is not listed, also when it is at its response cap
+  or past its end time. Resumed with no content change, such a pulse is not
+  shown. Before you resume a paused pulse, compare its `funnel.responses` from
+  `get_pulse_metrics` (without `since` and `until`) with `max_responses`, and its
+  `expires_at` with the current time (both from `get_pulse`)
 - `get_pulse_metrics` — completion/response counts, and `findings`,
   `findings_computed_at` and `delivery_warnings` for that pulse. `objective_check`
   is the last completed automatic objective check of that revision, or null:
   Sideband can run the `monitor_pulse` read by itself at set response counts (by
   default 10, 20, 40 and so on, or 3 once the revision has been live for 21 days).
-  It counts toward no hourly budget of the channel or a user. It carries
+  It counts toward no hourly budget and no spending limit of the channel or a user. It carries
   `checked_at`, `responses_covered`, `responses_now`, the `objective` and
   `recommendations` of that read (the shapes `monitor_pulse` returns) and
   `next_check_at_responses`. A failed check is not shown. Compare
@@ -579,10 +620,16 @@ app's repository. It is read-only.
   a design. The first read stores the parts; later reads keep them until the objective
   or the questions change. `qualitative.objective_progress` is derived from the two verdicts. `free_text` counts answers on both sides, one for each
   question of a response. Delivery counts selections and presentations, not people.
-  `stopped` is the `response_cap_reached` or `schedule_ended` finding when an active
-  pulse is no longer selected. It is null otherwise, also for a paused or
-  archived pulse, which is never selected. `qualitative_error` names why a
-  read is missing; the measurements stand on their own. `recommendations` lists
+  `stopped` is the `response_cap_reached`, `schedule_ended` or `not_started` finding
+  when an active pulse is not selected. It is null otherwise, also for a paused or
+  archived pulse, which is never selected, and for a paused pulse at its cap or
+  past its end time. `qualitative_error` names why a
+  read is missing; the measurements stand on their own. `input_too_large` means
+  the read's model input was over Sideband's size limit and no model request was made;
+  `input_size` then names the `largest_part`. For `event_context`, shorten the stored
+  context rows of the events the targeting names (`update_channel_context`); for `pulse`, a
+  shorter pulse needs `update_pulse` and `publish_pulse`. `typed_answers` and
+  `measurements` are not yours to shorten. `recommendations` lists
   the read's proposed changes (null when the read is missing): `id` (`r1`, `r2`, …
   in the read's order; Sideband stores every read), `kind` (an open string),
   `change`, `evidence` with a `source` path the server checked, and `apply_with`. A recommendation states the change in words only and carries no tool
