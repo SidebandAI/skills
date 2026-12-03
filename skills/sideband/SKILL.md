@@ -67,8 +67,10 @@ Method: `references/context-doc.md`.
 
 ## Pulses
 
-Draft-first. First screen is a sentiment `yes_no` (yes = happy, no = not), a
-FAB or a snackbar; then branch. Short prompts and labels. Trigger on user-initiated events,
+Draft-first. First screen is a sentiment `yes_no` (yes = happy, no = not) by
+default, a FAB or a snackbar; then branch. A sheet may open on a
+`multiple_choice` question when the user asks: tell them that a `yes_no` first
+question likely gets more responses. Short prompts and labels. Trigger on user-initiated events,
 or on an at-rest arrival that the reviewed map defines with its de-duplication rule. A saved draft delivers nothing until `publish_pulse`. Publish only after
 the user explicitly says publish.
 

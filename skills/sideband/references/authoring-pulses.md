@@ -5,8 +5,11 @@ Draft first. Review with the user. Publish only on explicit approval.
 ## Create
 
 Required to publish: `channel_id`, `name` (console identifier, not user-facing copy),
-`sentiment_sheet_eyebrow` (user-visible copy above the sentiment question),
 `questions`, `targeting_rulesets`.
+
+Also set `sentiment_sheet_eyebrow`: user-visible copy above the first yes/no
+question. Publication does not check it. A pulse with no yes/no question keeps
+it, but the sheet does not show it.
 
 Ask for `learning_objective` every time (max 2,000 characters). Review uses it
 to judge whether the questions answer the goal. Optional to save; if they
@@ -144,15 +147,48 @@ they publish:
 - `client_not_supported`: a tenth or more of the people who fire the trigger
   use a platform or an SDK version that cannot show the pulse's entry. They do
   not get the pulse. `delivery_warnings` says which clients those are.
-- `cold_start`, `growing_segment`, `shrinking_segment`, `new_competing_rule`:
-  limits of the estimate itself.
+- `cold_start` (in `warnings`): fewer than 50 people would have seen the pulse
+  in the lookback (`funnel.lookback_reach`), or the trigger fired on too few
+  days or too few times. The projection from so few people is not reliable.
+- `audience_reached` (in `warnings`): a saved pulse whose reach is under 50
+  only because it reached its qualifying people before. `previously_reached`
+  is the people who qualified in the lookback but are not counted: they
+  answered the pulse, dismissed it with never, or saw it inside its redisplay
+  cooldown. With no redisplay cooldown, a person who saw the pulse never sees
+  it again. Without that rule the replay would reach 50 or more, so this
+  replaces the small-audience `cold_start`. The pulse has few people left to
+  reach. A redisplay cooldown lets a person who only saw the pulse see it
+  again after the cooldown ends. It never brings back a person who answered
+  the pulse or dismissed it with never.
+- `competing_pulses` (in `warnings`): live pulses with the same trigger also
+  target part of the draft's audience. `pulses` gives each one's `pulse_id`
+  and `name`, and `shared_people` the people of the current audience that one
+  or more of them target, as measured from events. `assumed_competitors` gives
+  the live pulses whose targeting the estimate cannot check from events, so it
+  assumes that they target every person. Tell
+  the user that this part is an assumption, not a measurement. Delivery shows
+  one eligible pulse at random, so the estimate gives the draft 1 in 2 of the
+  people it shares with one other pulse, 1 in 3 of those it shares with two,
+  and so on; `funnel.conflict_rate` is the share of the current audience that
+  they are expected to take, and the reach numbers are lowered by it. It is an
+  approximation from the current audiences: per person, not per firing, and
+  without the other pulses' delivery limits (language, SDK version, their own
+  cooldowns). Name these pulses to the user. To give the draft all of
+  that audience, the user can pause or end them; if the draft will take the
+  place of one of them, estimate it with `replaces_pulse_id`.
+- `growing_segment`, `shrinking_segment`, `new_competing_rule`: limits of the
+  estimate itself.
 - `audience_not_counted` (in `warnings`): the count of the current audience
-  took too long, so `funnel` has no `segment_size_now` and no `conflict_rate`.
+  (`funnel.segment_size_now`: for a ruleset with no conditions, the people who
+  fired its trigger in the last 21 days; for one with conditions, the people
+  who meet them now) took too long, so `funnel` has no `segment_size_now` and
+  no `conflict_rate`.
   The reach numbers come from the replay but are not lowered for live pulses
   that share a trigger, so they can be too high when such a pulse exists.
 
 A live pulse that shares a trigger with the draft counts as a competitor and
-lowers its reach; a pulse of the draft's own lineage does not. A draft that
+lowers its reach by the share of the audience it is expected to take (see
+`competing_pulses`); a pulse of the draft's own lineage does not. A draft that
 copies a live pulse, or that will take its place, is a new lineage, so that
 live pulse competes with it. To estimate the draft as its replacement, pass the
 live pulse's id as `replaces_pulse_id`: no pulse of that pulse's lineage counts
@@ -188,22 +224,27 @@ Verification retains the full result. Manual changes mark the previous review st
 The first thing the respondent sees is **one of**:
 
 1. **Sentiment sheet** — `appearance` sheet (default). Root question `type:
-   yes_no`. Omit `choices`; the server fills thumbs. `sentiment_sheet_eyebrow`
-   sits above it.
+   yes_no` by default. Omit `choices`; the server fills thumbs.
+   `sentiment_sheet_eyebrow` sits above it.
 2. **FAB** — `appearance: fab` plus `fab_config_id` and `fab_title`. After tap,
    the survey still starts on that `yes_no` root.
 3. **Snackbar** — `appearance: snackbar` plus `fab_config_id` (the same images
    as a FAB). The server sets `entry_settings.kind: snackbar`; `entry_settings`
-   can also set `position`, `anchor` and `offset`. The survey starts on that
-   `yes_no` root. An app on an SDK older than 1.4.0 never shows a snackbar
-   pulse; Sideband does not send it there.
+   can also set `position`, `anchor` and `offset`. The root must be a `yes_no`
+   question; the server rejects a snackbar pulse with another root. An app on
+   an SDK older than 1.4.0 never shows a snackbar pulse; Sideband does not send
+   it there.
 
-Never a `multiple_choice` or `free_text` root. If a FAB config exists, ask
-sheet vs FAB vs snackbar; all are valid.
+A sheet may open on a `multiple_choice` question when the user asks for it,
+for example a plain poll. A `yes_no` first question likely gets more responses
+than a `multiple_choice` one, so say that to the user; the console review shows
+the same warning. Do not change the user's `multiple_choice` root back to
+`yes_no`. Never a `free_text` root. If a FAB config exists, ask sheet vs FAB vs
+snackbar; all are valid.
 
 **Toolbar** (`appearance: "toolbar"`): a full-width bar pinned to the page edge.
 It needs no `fab_config_id`; the server sets `entry_settings.kind: toolbar`.
-- Only the web SDK 1.4.3 and later shows a toolbar pulse. Sideband never sends
+- Only the web SDK 1.4.7 and later shows a toolbar pulse. Sideband never sends
   it to the iOS or Android SDK or to an older web SDK, so those users never see
   the pulse.
 - The root must be a `yes_no` question. With any other root, the web SDK shows a
@@ -211,8 +252,7 @@ It needs no `fab_config_id`; the server sets `entry_settings.kind: toolbar`.
 - After the `yes_no` answer, the pulse follows its route, as a sheet does: the
   next question opens in a card, or the pulse completes. Author follow-up
   questions as for a sheet. A person who closes the card after the root answer
-  gives a partial response. Web SDK 1.4.6 and earlier show only the root
-  question.
+  gives a partial response.
 
 The pulse tools return a `delivery_warnings` entry for each of the first two
 points (`toolbar_web_only`, `toolbar_first_question_not_yes_no`), beside the
@@ -237,9 +277,10 @@ Balanced choices.
 
 ### Tree
 
-The root `yes_no` is a **sentiment** split: yes = happy, no = not happy.
-Branch from that. Question order is not the route. Set `branching.rules` and
-`default_next_node_id`.
+A `yes_no` root is a **sentiment** split: yes = happy, no = not happy.
+Branch from that. A `multiple_choice` root on a sheet can route each answer to
+its own follow-up, or all answers to one. Question order is not the route. Set
+`branching.rules` and `default_next_node_id`.
 
 If the pulse has a thank-you screen, every path ends on it. Route the last
 question on each path, for every answer, to the completion's `node_id` (the
@@ -257,12 +298,15 @@ sheet then closes after the last answer. To remove it from a draft, send
 `completions: []` and the questions without routes to it in the same
 `update_pulse` call; a route to a removed screen makes preview and publish fail.
 
-Follow-ups go on the unhappy path (`thumbs_down` / `no`) — short
-`multiple_choice` plus optional `system_other`. Each path the respondent sees
-is 1–3 questions. Extra nodes are fine on other branches.
+After a `yes_no` root, follow-ups go on the unhappy path (`thumbs_down` /
+`no`). After a `multiple_choice` root, an answer may lead to its own follow-up.
+A follow-up is a short `multiple_choice` plus optional `system_other`. Each
+path the respondent sees is 1–3 questions. Extra nodes are fine on other
+branches.
 
-A single unbranched multiple-choice is an opinion poll. Do not publish that
-shape.
+A single unbranched multiple-choice is an opinion poll. Draft that shape only
+when the user asks for a poll, and tell them that a `yes_no` first question
+likely gets more responses.
 
 Each question: `type` (`yes_no` | `multiple_choice` | `free_text`), `prompt`,
 optional `choices` (`{ "id", "label", "value" }`), `required`,
