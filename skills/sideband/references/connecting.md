@@ -22,7 +22,9 @@ new chat), then complete sign-in.
 4. **Add custom connector**, paste the URL.
 5. Complete Sideband sign-in in the browser.
 6. In a chat, **+ → Connectors** and enable Sideband.
-7. Call `list_products`.
+7. Ask Claude to load the Sideband skill and call `list_products`.
+
+If the connector does not offer skills, upload [sideband.zip](https://github.com/SidebandAI/skills/releases/latest/download/sideband.zip) under **Customize → Skills**.
 
 On Team or Enterprise, an owner adds the connector under **Organization
 settings → Connectors**. Members then click **Connect**.
@@ -36,43 +38,83 @@ MCP URL from the console, not localhost.
 claude mcp add --transport http --scope user sideband "<MCP_SERVER_URL>"
 ```
 
-The client's permission settings can stop you from changing its own
-configuration. If they do, give the user this command to run. Then
-restart the session (`claude --continue` keeps the conversation), run
-`/mcp` → sideband → Authenticate, and complete sign-in in the browser.
+Open Claude Code. Run `/mcp` → **sideband → Authenticate** and sign in.
+In Claude Code 2.1.331 or later, enter `/sideband:sideband` to load the server skill.
+If a managed account lists the tools but not the skill, ask the admin to allow skills from directly added MCP servers.
 
-## Codex
+## Codex CLI
 
-Add to `~/.codex/config.toml`:
-
-```toml
-[mcp_servers.sideband]
-url = "<MCP_SERVER_URL>"
+```bash
+codex mcp add sideband --url "<MCP_SERVER_URL>"
+codex mcp login sideband
 ```
 
-Then complete OAuth in the client.
+Complete browser sign-in. To use the skill over MCP, start a new Codex session:
+
+```bash
+codex --enable mcp_2026_07_28
+```
+
+Ask Codex: “Read `skill://sideband/SKILL.md` from the `sideband` MCP server and use it to list my Sideband products.”
+To enable the protocol for future sessions, run `codex features enable mcp_2026_07_28`.
+
+If you prefer to invoke the skill as `$sideband`, install it from your project directory:
+
+```bash
+npx skills add SidebandAI/skills
+```
+
+Select Codex. Start a session and ask Codex to use `$sideband`.
 
 ## OpenCode
 
-Add to `opencode.json`:
+```bash
+opencode mcp add sideband --global --url "<MCP_SERVER_URL>"
+```
+
+Run `/mcps`, select **sideband**, and sign in.
+Merge this setting into `~/.config/opencode/opencode.json` to enable skill discovery:
 
 ```json
-{
-  "$schema": "https://opencode.ai/config.json",
-  "mcp": {
-    "sideband": {
-      "type": "remote",
-      "url": "<MCP_SERVER_URL>",
-      "oauth": true
-    }
-  }
-}
+{"experimental": {"mcp_skills": true}}
 ```
+
+Ask OpenCode to load `sideband:sideband`.
 
 ## ChatGPT
 
 In ChatGPT developer mode, add a remote MCP server, paste the URL from Settings,
 and complete the Sideband sign-in prompt.
+
+## Antigravity
+
+Add Sideband to `~/.gemini/config/mcp_config.json` (global across Antigravity App, IDE, and CLI) or `.agents/mcp_config.json` (workspace only):
+
+```json
+{
+  "mcpServers": {
+    "sideband": {
+      "serverUrl": "<MCP_SERVER_URL>"
+    }
+  }
+}
+```
+
+In Antigravity CLI, you can also run:
+
+```bash
+agy mcp add sideband "<MCP_SERVER_URL>"
+```
+
+Open **Customizations → Installed → MCP Servers** in the Antigravity App or IDE (or run `/mcp` in CLI), select **sideband → Authenticate**, complete Sideband sign-in in the browser, and paste the authorization code.
+
+Antigravity loads skills from `.agents/skills/` or `~/.gemini/config/skills/`, not over MCP. Install the skill locally:
+
+```bash
+npx skills add SidebandAI/skills
+```
+
+Or extract [sideband.zip](https://github.com/SidebandAI/skills/releases/latest/download/sideband.zip) into `.agents/skills/sideband` and restart (or run `/skills reload` in CLI).
 
 ## Personal access token (fallback)
 

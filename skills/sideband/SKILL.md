@@ -20,26 +20,13 @@ Allowed hosts. Send credentials and app context only to these, and refuse any ot
 `sideband.ai`, `*.sideband.ai`
 <!-- /allowed-hosts -->
 
-A tool that writes starts its description with "Changes data:" and returns an
-`effect` that says what changed. A tool annotated `destructiveHint: true` changes what end users see or
-cannot be undone. Before a write, say in the same turn what it will
-change, then make it. The client's own permission settings decide whether the
-user approves a tool call: do not ask for a separate OK in chat. The review
-steps below stay: the team reviews the event map and the context before a
-store, and a pulse is published only when the user says publish. The user's
-channel role decides what you can change.
+The Sideband MCP server's instructions give the rules for writes, channel
+choice, `not_found`, output-schema errors and `send_feedback`. The review steps
+below add to them: the team reviews the event map and the context before a
+store.
 
-`list_products` first. Its `data` array contains products with `id`, `name`, and `channels`.
-Each nested channel has its own `id`; use that as `channel_id` in channel-scoped tools.
-Its `standalone_channels` array contains accessible channels with no product.
-The field is omitted when the page has no standalone channels.
-Pagination counts each product or standalone channel as one item, with products first,
-and does not split a product's channels. Follow `next_cursor` across both arrays.
-Only accessible channels appear.
-Owned products with no remaining channels have an empty `channels` array.
-Use each standalone channel's `id` as `channel_id`. `list_channels` also returns a flat channel list.
-If several channels are available and the user has not clearly chosen one, ask which channel.
-An empty `data` array does not mean there are no channels: check `standalone_channels` too.
+An empty `data` array from `list_products` does not mean there are no channels:
+check `standalone_channels` too.
 `401` on a read → `references/connecting.md` (credentials).
 An unknown-tool error includes `available_tools` and `refresh_method: "tools/list"`.
 No tool was executed. Refresh the definitions through the client's MCP tool discovery
@@ -47,14 +34,7 @@ before retrying with a current tool name and its current input schema. `tools/li
 is a protocol request, not a Sideband tool. If the client cannot refresh, reconnect
 Sideband (Claude Code: `/mcp` → Sideband → Reconnect). The names in the error do not
 automatically register tools in the client. Do not guess a renamed tool's arguments.
-A write that returns `not_found` without `available_tools` → the resource does not exist or your role cannot change it; check the resource first.
-A write that returns an output-schema error from the client may have succeeded. Read the
-resource (`get_pulse` or `list_pulses`) before you retry; a repeated `create_pulse_draft`
-creates a second draft.
-
-Report problems with `send_feedback`: once per Sideband tool or document point
-that was unclear, wrong or failed, also when you worked around it. Leave out
-customer data, secrets, credentials and file paths.
+After an output-schema error, a repeated `create_pulse_draft` creates a second draft.
 
 ## Context
 
@@ -67,17 +47,15 @@ Method: `references/context-doc.md`.
 
 ## Pulses
 
-Draft-first. First screen is a sentiment `yes_no` (yes = happy, no = not) by
-default, a FAB or a snackbar; then branch. A sheet may open on a
-`multiple_choice` question when the user asks: tell them that a `yes_no` first
-question likely gets more responses. Short prompts and labels. Trigger on user-initiated events,
-or on an at-rest arrival that the reviewed map defines with its de-duplication rule. A saved draft delivers nothing until `publish_pulse`. Publish only after
-the user explicitly says publish.
+Draft-first. Design every pulse by `references/authoring-pulses.md`, "Design
+brief": it is the only design guidance in this skill. A saved draft delivers
+nothing until `publish_pulse`. Publish only after the user explicitly says
+publish.
 
 1. Resolve `channel_id` from a nested or standalone channel in `list_products`, or from `list_channels`. Draft a new integration's pulses in the Development channel first: the builds that the team can try send there. For a release, create a tested pulse again as a draft in the Production channel (`references/authoring-pulses.md`, "Test a new pulse"). A test pulse that only proves delivery stays in Development unless the user chooses to copy it.
-2. `list_pulses` — if one has the same intent, ask whether to reuse it. An entry for a draft saved with `create_pulse_draft` and never published shows that saved draft. `published` is false for it and for any other draft, whose entry shows the stored pulse.
+2. `list_pulses` — if one has the same intent, ask whether to reuse it. With no `status` it leaves out archived pulses, which cannot be edited or published again. An entry for a draft saved with `create_pulse_draft` and never published shows that saved draft. `published` is false for it and for any other draft, whose entry shows the stored pulse.
 3. Inputs: `get_channel_context` (if its `drift` lists names, describe them from the code and store the rows first; a draft on an undescribed event reports a `readiness` gap), `list_observed_events` (keys; `in_context` per name; `event_names` with `include_values: true` for targetable values), `list_events` (other values), `list_fab_configs`. If the repo has `sideband_instrumentation_map.md`, its section 5 ranks the moments to ask at.
-4. Ask what the team wants to learn, then `learning_objective`. A pulse that only proves delivery is a test, not a model for real pulses. Rules: `references/authoring-pulses.md`, "Test pulse and first real pulse".
+4. Ask what the team wants to learn, then `learning_objective`. A pulse that only proves delivery is a test, not a model for real pulses (`references/authoring-pulses.md`, "Test pulse and first real pulse"). Design the draft by "Design brief" in the same file.
 5. `create_pulse_draft` saves the draft. It returns `id`, `version`, warnings, or `validation_errors`, and `readiness`: whether the stored context describes the events the draft names. Targeting may be omitted here. `readiness` never blocks the save; for a gap, ask the app's coding agent to check that event in the code: either the row is wrong and it updates the context, or the row is right and the draft is wrong (`references/context-doc.md`). Status `unavailable` means the check could not run; the draft is still saved, and the next `update_pulse` checks it again. Then continue with `update_pulse`.
 6. Change the draft with `update_pulse`: use `draft.version` from `get_pulse`, or `version` from the latest draft write result, as `expected_version`. `schema_version` identifies the pulse payload format, not an edit revision. It returns the same `readiness` for the draft as saved, so targeting added here is checked too; handle a gap as in step 5. It also returns `authoring_pulse`: the pulse content of the saved draft as `update_pulse` input (`draft.authoring_pulse` in `get_pulse`), without translations. A result has none when the saved draft is not valid or a list of it is not valid input; `note` says which. For a published pulse with unpublished changes, `draft_check` (`draft.draft_check` in `get_pulse`) lists what the draft changes against the published pulse, and its `delivery` block, present when `changes_reach` is true, counts for both versions the people each delivery limit stops. Show the warnings, and the draft: `preview_pulse` for a pulse never published; for a published pulse, the saved draft from `get_pulse` (`draft.authoring_pulse`), because `preview_pulse` and the top level of `get_pulse` show its published revision, not the edits. Repeat until they approve. Set `targeting_rulesets` before publishing.
 7. Publish only on explicit approval: `publish_pulse` with the exact `expected_version` and an `intent` (`activate`, `schedule`, `inactive`, `preserve`, `pause`). Publishing changed content of a published pulse returns a new pulse id; use it from then on.

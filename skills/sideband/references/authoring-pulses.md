@@ -2,6 +2,109 @@
 
 Draft first. Review with the user. Publish only on explicit approval.
 
+## Design brief
+
+This section is the only design guidance in this skill. The other sections
+give the tool mechanics. `validate_pulse` reviews a saved draft against
+Sideband's full design checklist: where the channel has it, run it on each
+draft, show its findings to the user, and correct the draft.
+
+### Start
+
+- Start from what the team wants to learn: a decision, a gap in what they
+  know about their users, or something they are about to build. Ask for it
+  every time. Save it as `learning_objective` in the user's words, not as a
+  restatement of the first question.
+- If the team has no question yet, propose one or two. For each, give the
+  moment, who to target and why those people can answer, and what the team
+  would do with each likely answer. Draft only what they choose.
+- Fill in the rest from the channel context and this brief. Ask the user only
+  when two readings of the goal give different pulses.
+
+### Moment and audience
+
+- Trigger on a user-initiated event: a direct user action (opened create,
+  saved, tapped), or an at-rest arrival that the event map in the channel
+  context defines with its de-duplication rule. Ask when the experience is
+  finished, not mid-task.
+- Do not trigger on `system_*` events, app lifecycle events, or an event whose
+  context row's `notes` start with `history only: not a pulse trigger`.
+- Ask about the experience that the trigger marks, not about the product in
+  general.
+- A person who did not do something did not necessarily reject it. Do not
+  ask them why they decided against it.
+- A narrow audience is valid. Name what it leaves out in the summary; do not
+  ask for a representative sample. Explicit audience or measurement
+  requirements in the goal still apply.
+
+### Entry
+
+- Default: a sheet that opens on a `yes_no` question. It is a sentiment split:
+  yes (`thumbs_up`) is a good experience, no (`thumbs_down`) is not.
+- A sheet can open on `multiple_choice` when the first question is not a
+  judgment of the experience. A `yes_no` first question likely gets more
+  responses: tell the user. When the user chooses `multiple_choice`, keep it.
+- When the channel has a FAB config, offer the user a sheet, a FAB or a
+  snackbar, and a toolbar for a web audience. Let the user choose.
+- A FAB opens on `multiple_choice`: the button label already asks, and the tap
+  is the answer. A snackbar and a toolbar open on `yes_no`.
+- The FAB label and the first question are one line: set `fab_title` and the
+  first `prompt` to the same text. Write it about the moment of the trigger.
+  Each person decides from the label alone whether to tap.
+- Open on something each person can judge in the moment, not a check of a
+  fact (`Did you know about X?`, `Are you subscribed?`).
+- Never open on `free_text`.
+
+### Wording
+
+- Use a few words in every string that the respondent sees: each `prompt`,
+  choice label, `fab_title`, `sentiment_sheet_eyebrow` and completion `title`.
+  Prefer `What got in the way?` to `What was the main reason you did not save
+  this countdown?`, and `Too many fields` to a sentence.
+- Ask one thing in each question.
+- Use neutral words. Do not lead, and do not blame the respondent.
+- Use a real time window, not `lately` or `often`.
+
+### Answers
+
+- Give 2–5 choices, including a `system_other` catch-all. Each choice is a
+  different reason that the team would act on.
+- Keep positive and negative choices balanced.
+- Do not add a choice for each finding that a review gives. Keep the choices
+  that separate the reasons best.
+- Keep the authored order (`shuffle_choices: false`) only for a scale.
+
+### Flow
+
+- Each path that a person sees has 1–3 questions. Other paths can add more
+  questions to the pulse.
+- Branch on the first answer when each side has something different to tell
+  you: give that side its own short `multiple_choice` follow-up. After a
+  `multiple_choice` first question, group the choices that lead to the same
+  follow-up.
+- Do not let a question steer the answer to the next one.
+- An optional `free_text` question can end a path, for anything else. Never
+  make it required.
+- End every path on the thank-you screen, and say there what the feedback will
+  improve. Leave it out only when the user asks.
+- Never show the store rating prompt (`app_rating`) only after a positive
+  answer, and never offer anything for a rating.
+
+### Size
+
+Tell the user each reach warning from `validate_pulse` ("Review") before they
+publish.
+
+- `low_response_volume`: widen the targeting or plan a longer run.
+- `broad_audience`: make sure the user wants that. To narrow it, use conditions
+  or `sampling`. Use `max_responses` only to stop a run, not to size it.
+- `limited_history`: do not call the targeting too narrow from it.
+- `language_not_delivered`: give the user both choices, a translation or
+  `serve_untranslated`. A pulse can be for its translated languages only, on
+  purpose.
+- Reach or exposure that Sideband could not measure is a limit on the
+  evidence, not a defect and not a pass.
+
 ## Create
 
 Required to publish: `channel_id`, `name` (console identifier, not user-facing copy),
@@ -11,10 +114,9 @@ Also set `sentiment_sheet_eyebrow`: user-visible copy above the first yes/no
 question. Publication does not check it. A pulse with no yes/no question keeps
 it, but the sheet does not show it.
 
-Ask for `learning_objective` every time (max 2,000 characters). Review uses it
-to judge whether the questions answer the goal. Optional to save; if they
-decline, omit it. If saving, use the user's goal, not a restatement of the
-first question.
+`learning_objective`: the goal, at most 2,000 characters. Review uses it to
+judge whether the questions answer the goal. Optional to save; if the user
+declines, omit it.
 
 ### Test pulse and first real pulse
 
@@ -24,11 +126,8 @@ A new integration needs two different pulses. Say which one you are drafting.
   It proves that the integration delivers a pulse and records an answer. It
   is not a model for later pulses. Copying it to Production is the user's
   choice, not the default next step.
-- **First real pulse:** starts from what the team wants to learn (a decision,
-  a gap in what they know about their users, something they are about to
-  build). Ask them first. If they have no question yet, propose one or two:
-  for each, the moment, who to target and why those users can answer, and what
-  the team would do with each likely answer. Draft only what they choose.
+- **First real pulse:** starts from what the team wants to learn ("Design
+  brief", "Start").
 
 `create_pulse_draft` saves a draft and needs write access. Only `channel_id` is
 required; it returns `id`, `version`, generated defaults, graph warnings and
@@ -67,10 +166,16 @@ end time), `preserve` (keep the current delivery state) or `pause` (published, n
 delivering). Call it only after the user explicitly says publish.
 
 Optional: `base_locale`, `serve_untranslated`, `expires_at`, `max_responses`,
-`redisplay_cooldown_days`.
+`redisplay_cooldown_days`, `sampling`.
+`sampling` is `{ "value": N }` with an integer `N` from 0 through 99, or null
+for everyone. Each person's identity goes into one of 100 buckets, with a salt
+for each pulse. A person whose bucket is at or under `N` can get the pulse, so
+0 admits nobody, and the same person is always in or always out. With
+`sampling` set, a person with no identity never gets the pulse.
+`max_responses` stops the pulse for everyone when its total responses reach
+the number.
 `completions`: `[{ "title", "body", "actions": [...] }]` (array; omit the field
-for the default thank-you; `[]` for no thank-you screen, only when the user asks
-for none). Each action needs `label` and `action.type`:
+for the default thank-you; `[]` for no thank-you screen). Each action needs `label` and `action.type`:
 `dismiss` or `app_rating`. `app_rating` opens the store rating prompt. At
 least one action on a custom completion.
 
@@ -117,6 +222,41 @@ The channel's `pulse_editor_v2` flag selects the new review workflow when enable
 and the legacy review when disabled or absent. Both return the same checklist result
 format. This flag does not block draft creation, updates, or publication through MCP.
 
+The result's `items` holds only the findings that need attention. `source` tells the
+two kinds apart:
+
+- `review`: the checklist items with the `status` `concern` or `fail`, in checklist order.
+- `structural`: Sideband's fixed checks of the draft's shape (questions, routes, path
+  length, open text, the opening question) that failed, after the review items. They are
+  of the same draft version as the review. `status` `concern` asks for a change. `status`
+  `warning` reports a valid choice with a likely cost: tell the user the cost, and change
+  the draft only if they want to. Its `suggestion` is empty.
+
+Where a structural check and a listed review item cover the same rule, `items` lists only
+the review item, and its `evidence` holds the structural check's verdict. `items` is empty
+when nothing failed. An item holds `id`, `label`, `status`, `rationale`, `evidence` (a
+list of strings), `suggestion` (a correction of the draft, or empty), `question_ids` (the
+ids of the affected questions and completions), `ruleset_indexes` (the zero-based indexes
+of the affected `targeting_rulesets`) and `source`. A structural item has empty
+`question_ids` and `ruleset_indexes`; its `rationale` describes the problem and names the
+questions when the check can. `item_counts` gives the number of items, review and
+structural, for each status (`pass`, `concern`, `fail`, `warning`, `not_applicable`,
+`not_assessed`), so the review covered more items than `items` lists. `checklist` holds
+the `version`, `title` and `hash` of the checklist.
+
+A review can be incomplete: `complete` is `false` when the reviewer could not assess an
+item, which `item_counts` counts as `not_assessed`. Such an item is not in `items`.
+When Sideband's reach estimate was not computed, `reach` has `status` `not_computed` and
+its `reason` says why. An incomplete review is not a finding against the draft.
+
+The result's `readiness` is the context readiness of the draft that was reviewed
+(`draft_version`), in the form that `create_pulse_draft` and `update_pulse` return. It
+is read when the review runs, and the reviewer gets the same readiness as evidence; a
+reused result (`run.reused` true) has the readiness of that time. A `gaps` status names
+each event that the stored context does not describe well enough (`missing_row`,
+`unknown_moment`, `platform_not_declared`, `metadata_key_not_listed`), with an
+instruction for the app's coding agent.
+
 The result's `reach` is Sideband's estimate of the draft's audience from the
 channel's last 21 days of events. It counts only people who can get the pulse:
 an SDK version that shows its entry, a language it is delivered in, no opt-out,
@@ -125,25 +265,30 @@ and outside the channel's cooldown. When `status` is `computed`,
 which share of the channel's active people that is, and how many responses to
 expect a week. The response rate is an assumption from other pulses with the
 same entry (sheet, or FAB and snackbar), so the response numbers are a range.
+When the draft has `max_responses`, `outlook.response_cap` gives the time
+until the cap stops the pulse: `days` has `low`, `expected` and `high` (the
+days at the highest, expected and lowest response rate), and the summary
+states it. `responses` is what already counts toward the cap: the published
+pulse's responses when the draft has no unpublished changes, otherwise 0,
+because publishing a changed draft starts a new count. Tell the user this time with the
+other outlook numbers.
 `delivery` gives the people who fired a trigger and how many of them cannot
 get the pulse. Tell the user each entry in `outlook.warnings` and in `warnings` before
 they publish:
 
 - `low_response_volume`: the expected responses a week are too few to act on.
   The limit is 5 a week, and lower for a channel with fewer than 5,000 active
-  people. Make the targeting wider or plan a longer run.
+  people.
 - `broad_audience`: the pulse would reach a quarter or more of the active
-  people, which is almost a survey of all users. Make sure the user wants that;
-  conditions or sampling make it narrower.
+  people, which is almost a survey of all users.
 - `limited_history`: the channel's oldest stored event is fewer than 14 days old, so the
-  estimate can be much too low. Do not call the targeting too narrow from it.
+  estimate can be much too low.
 - `language_not_delivered`: a tenth or more of the people who fire the trigger
   use a language that the pulse has no published translation for. They do not
   get the pulse. `languages` lists them by language. Two choices reach them: a
   translation (`create_pulse_translation`) in their language, or
   `serve_untranslated: true` (`update_pulse`), which shows them the pulse in its
-  base language. Give the user both choices; a pulse can be for its translated
-  languages only on purpose.
+  base language.
 - `client_not_supported`: a tenth or more of the people who fire the trigger
   use a platform or an SDK version that cannot show the pulse's entry. They do
   not get the pulse. `delivery_warnings` says which clients those are.
@@ -209,10 +354,6 @@ Always propose the editable draft when quality findings remain. Show those findi
 and their suggested corrections. The user can correct the draft manually.
 Quality findings do not block saving. Invalid documents and unauthorized targeting
 remain errors. Saving does not publish the pulse.
-Unmeasured reach or exposure remains an evidence limit, not a content defect or a claimed pass.
-For a brief goal, infer a useful scope within the selected audience. Report normal
-cohort limits in the review summary, not as demands for a representative sample.
-Explicit audience or measurement requirements in the goal still apply.
 Console AI generation and refinement retain their review with the saved draft.
 The result page and editor show unresolved findings without another model call.
 Verification retains the full result. Manual changes mark the previous review stale.
@@ -223,11 +364,10 @@ Verification retains the full result. Manual changes mark the previous review st
 
 The first thing the respondent sees is **one of**:
 
-1. **Sentiment sheet** — `appearance` sheet (default). Root question `type:
-   yes_no` by default. Omit `choices`; the server fills thumbs.
-   `sentiment_sheet_eyebrow` sits above it.
-2. **FAB** — `appearance: fab` plus `fab_config_id` and `fab_title`. After tap,
-   the survey still starts on that `yes_no` root.
+1. **Sheet** — `appearance` sheet (default). For a `yes_no` root, omit
+   `choices`; the server fills thumbs. `sentiment_sheet_eyebrow` sits above it.
+2. **FAB** — `appearance: fab` plus `fab_config_id` and `fab_title`. The
+   console review flags a FAB pulse whose root is not `multiple_choice`.
 3. **Snackbar** — `appearance: snackbar` plus `fab_config_id` (the same images
    as a FAB). The server sets `entry_settings.kind: snackbar`; `entry_settings`
    can also set `position`, `anchor` and `offset`. The root must be a `yes_no`
@@ -235,12 +375,7 @@ The first thing the respondent sees is **one of**:
    an SDK older than 1.4.0 never shows a snackbar pulse; Sideband does not send
    it there.
 
-A sheet may open on a `multiple_choice` question when the user asks for it,
-for example a plain poll. A `yes_no` first question likely gets more responses
-than a `multiple_choice` one, so say that to the user; the console review shows
-the same warning. Do not change the user's `multiple_choice` root back to
-`yes_no`. Never a `free_text` root. If a FAB config exists, ask sheet vs FAB vs
-snackbar; all are valid.
+The console review warns on a sheet whose first question is not `yes_no`.
 
 **Toolbar** (`appearance: "toolbar"`): a full-width bar pinned to the page edge.
 It needs no `fab_config_id`; the server sets `entry_settings.kind: toolbar`.
@@ -264,23 +399,10 @@ publishing.
 `pending_pulse.sentimentPresentation: "toolbar"` for a toolbar pulse.
 `debug_evaluate` does not check the SDK platform or version.
 
-### Copy
-
-A few words. Not a sentence that restates the event.
-
-Reject: `What was the main reason you did not save this countdown?`
-Prefer: `What got in the way?`
-
-Same cap on `sentiment_sheet_eyebrow`, every `prompt`, `fab_title`, completion
-`title`, and choice labels (`Too many fields`, `Not ready`). Non-leading.
-Balanced choices.
-
 ### Tree
 
-A `yes_no` root is a **sentiment** split: yes = happy, no = not happy.
-Branch from that. A `multiple_choice` root on a sheet can route each answer to
-its own follow-up, or all answers to one. Question order is not the route. Set
-`branching.rules` and `default_next_node_id`.
+Question order is not the route. Set `branching.rules` and
+`default_next_node_id`.
 
 If the pulse has a thank-you screen, every path ends on it. Route the last
 question on each path, for every answer, to the completion's `node_id` (the
@@ -293,20 +415,10 @@ question that has no route at all to the completion. The
 `paths_without_completion` warning from `create_pulse_draft`, `update_pulse` and
 `preview_pulse` names each answer that has no route. Fix them before publish.
 
-Leave the thank-you screen out only when the user asks: `completions: []`. The
-sheet then closes after the last answer. To remove it from a draft, send
+To leave the thank-you screen out, send `completions: []`. The sheet then
+closes after the last answer. To remove it from a draft, send
 `completions: []` and the questions without routes to it in the same
 `update_pulse` call; a route to a removed screen makes preview and publish fail.
-
-After a `yes_no` root, follow-ups go on the unhappy path (`thumbs_down` /
-`no`). After a `multiple_choice` root, an answer may lead to its own follow-up.
-A follow-up is a short `multiple_choice` plus optional `system_other`. Each
-path the respondent sees is 1–3 questions. Extra nodes are fine on other
-branches.
-
-A single unbranched multiple-choice is an opinion poll. Draft that shape only
-when the user asks for a poll, and tell them that a `yes_no` first question
-likely gets more responses.
 
 Each question: `type` (`yes_no` | `multiple_choice` | `free_text`), `prompt`,
 optional `choices` (`{ "id", "label", "value" }`), `required`,
@@ -316,7 +428,7 @@ optional `choices` (`{ "id", "label", "value" }`), `required`,
 `shuffle_choices` defaults to true: multiple-choice answers are shown in a
 per-user random order, not the order you authored. `yes_no` never shuffles.
 
-If you want a catch-all, on `multiple_choice` only, set at most one choice
+For the catch-all, on `multiple_choice` only, set at most one choice
 `id` to exactly `system_other`. The `label` is whatever the user wants
 ("Something else…", "Other", or other copy) — the reserved behavior is the
 id, not the label. It is still a chip, with a different style. Selecting it
@@ -325,18 +437,16 @@ system_other` plus the typed `value`). Any other id does not open that field.
 It pins to the authored slot — put it last in the array if you want it last.
 Do not set `pinned` on it.
 
-Pin any other choice with `pinned: true`.
-Set `shuffle_choices: false` only when authored order matters (a scale).
+Pin any other choice with `pinned: true`. `shuffle_choices: false` keeps the
+authored order.
 
 ## FAB
 
-`list_fab_configs` first. If one exists, FAB and snackbar are valid entries
-(ask sheet vs FAB vs snackbar).
+`list_fab_configs` first: a FAB and a snackbar need a config on the channel.
 
 `fab` requires both `fab_config_id` and `fab_title` (user-visible FAB label,
-short, max 120). Omitting either fails publication. Do not invent an id.
-`create_fab_config` needs a `logoKey` — no logo, no FAB. After tap, still start
-on the `yes_no` root.
+max 120). Omitting either fails publication. Do not invent an id.
+`create_fab_config` needs a `logoKey` — no logo, no FAB.
 
 ## Update
 
@@ -355,6 +465,12 @@ Retain existing IDs. Every question needs its `id`. Every `yes_no` /
 `multiple_choice` choice needs its existing `id`, `label`, and `value`. New
 questions and choices need explicit ids too. Omitting required identities
 makes the update invalid. Sending only the edited question deletes the others.
+
+`thumbs_up` and `thumbs_down` are the answers of a `yes_no` question. When a
+question changes to another type, the saved draft gives those choices new ids
+(from the choice value or label) and moves their routes and translations with
+them. Use the ids in the result's `authoring_pulse`. A question that is
+already published keeps them, because its results join revisions by choice id.
 
 To change one question, one route or one choice, start from the saved draft's
 list and change only that part. `authoring_pulse` is the pulse content of the
@@ -456,14 +572,9 @@ seen, and the events a user sent.
 
 A ruleset:
 
-- `trigger_events` — at least one **user-initiated** event. A direct user
-  action (opened create, saved, tapped), or an at-rest arrival that the reviewed
-  map defines with its de-duplication rule (a calm moment, not mid-task). Not
-  `system_*`, and not app lifecycle or other events with no direct user action,
-  and not an event whose context
-  row's `notes` start with `history only: not a pulse trigger`. Check names with
-  `list_observed_events` first (`system_*` are in `meta.system_names` unless
-  `include_system: true` — do not use them as triggers). A trigger the app
+- `trigger_events` — at least one event ("Design brief", "Moment and
+  audience", says which). Check names with `list_observed_events` first
+  (`system_*` are in `meta.system_names` unless `include_system: true`). A trigger the app
   never sends never fires (no error). Counts are exact through `meta.coverage_to`.
   A name with `in_context: false` has no row in the stored context: describe it
   from the code and store the row before you draft on it, or the draft's
@@ -473,29 +584,40 @@ A ruleset:
 - `conditions` — optional, evaluated in order. Each needs `kind`:
   - `attribute` — `field`, `operator`, `value`. Fields: `platform`, `locale`,
     `app_version`, `first_seen_days_ago`. No dormancy field. No session counter.
-  - `event` — `event_name`, `operator`, required `window`, optional `count`,
-    `metadata_filters`
-  - `event_set` — `event_names`, `operator`, required `window`, optional `count`,
-    `metadata_filters`. `occurred` = any-of (counts summed). `not_occurred` =
-    none-of. Prefer this over one `event` condition per name.
+  - `event` — `event_name`, `operator`, required `window`, `count` (optional
+    for `occurred`, required for `at_most`), `metadata_filters`
+  - `event_set` — `event_names`, `operator`, required `window`, `count` (as for
+    `event`), `metadata_filters`. `occurred` = any-of (counts summed).
+    `not_occurred` = none-of. `at_most` = the summed count is `count` or fewer.
+    Prefer this over one `event` condition per name.
   - `event_sequence` — `event_names`, `ordered`, required time `window`. No
     metadata filters.
 
+A ruleset, condition, window or filter takes only the fields named here. Any
+other key (for example `metadata_filters` on the ruleset) is refused with
+`invalid_request`, not ignored.
+
 Operators:
 
-- `event` / `event_set`: `occurred`, `not_occurred` only.
+- `event` / `event_set`: `occurred`, `not_occurred`, `at_most` only.
 - `attribute`: `eq`, `neq`. `first_seen_days_ago` also `gt`, `gte`, `lt`, `lte`.
 - Metadata: `eq` / `neq` on string keys; all six on numeric keys.
 
 Two different `count`s:
 
-- Condition `count` = how many times the event occurred. `occurred` + `count: 3`
-  means **at least** three. Exactly N is not expressible.
+- Condition `count` = how many times the event occurred in the window.
+  `occurred` + `count: 3` means **at least** three (default 1). `at_most` +
+  `count: 1` means one **or fewer**, zero included: `count` is required, and
+  `0` gives the same people as `not_occurred`. `not_occurred` takes no `count`.
+  For exactly N (N from 1), use `occurred` and `at_most` with the same `count`
+  on the same names, `window` and `metadata_filters`, joined with `and`.
 - Metadata key `count` = a number on the event. `eq` works.
 
-`not_occurred` includes the current batch. "Has not done X" is false if X
-arrives with the trigger. Anchor the window so it ends before the trigger, or
-target a different moment.
+`not_occurred` and `at_most` include the current batch. "Has not done X" is
+false if X arrives with the trigger, and that X also counts toward `at_most`.
+Anchor the window so it ends before the trigger, or target a different moment.
+With an event-relative window, a person with no anchor event does not match,
+whatever the operator.
 
 `metadata_filters` on `event` / `event_set`: every filter must match. Allowed
 keys only: `source`, `item_type`, `mode`, `variant` (lowercase strings,
