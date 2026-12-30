@@ -17,17 +17,19 @@ new chat), then complete sign-in.
 ## Claude Desktop and claude.ai
 
 1. Ask for the MCP server URL from **Settings → MCP setup**.
-2. Open Claude on the web or in the desktop app.
-3. **Customize → Connectors** (desktop: **Settings → Connectors**).
-4. **Add custom connector**, paste the URL.
-5. Complete Sideband sign-in in the browser.
-6. In a chat, **+ → Connectors** and enable Sideband.
-7. Ask Claude to load the Sideband skill and call `list_products`.
+2. Open `claude.ai/customize/connectors`. In the desktop app, this page is under
+   **Customize → Connectors**, or under **Plugins**.
+3. Team or Enterprise plan: search for Sideband and select **Connect**. If it is
+   not there, an owner adds it with the URL in **Organization settings →
+   Connectors**. Individual plan: **Add → Add custom connector**, paste the URL.
+4. Complete Sideband sign-in in the browser.
+5. In a chat, **+ → Connectors** (or **+ → Plugins → Connectors**) and enable Sideband.
+6. Ask Claude to load the Sideband skill and call `list_products`. Claude can ask
+   for permission to use the skill: allow it.
 
-If the connector does not offer skills, upload [sideband.zip](https://github.com/SidebandAI/skills/releases/latest/download/sideband.zip) under **Customize → Skills**.
-
-On Team or Enterprise, an owner adds the connector under **Organization
-settings → Connectors**. Members then click **Connect**.
+If the connector does not offer skills, an owner of a Team or Enterprise plan can
+turn on **Skills over MCP** in the organization's connector settings. Or upload
+[sideband.zip](https://github.com/SidebandAI/skills/releases/latest/download/sideband.zip) under **Customize → Skills**.
 
 Remote connectors are reached from Anthropic's cloud. Use the public
 MCP URL from the console, not localhost.
@@ -40,7 +42,7 @@ claude mcp add --transport http --scope user sideband "<MCP_SERVER_URL>"
 
 Open Claude Code. Run `/mcp` → **sideband → Authenticate** and sign in.
 In Claude Code 2.1.331 or later, enter `/sideband:sideband` to load the server skill.
-If a managed account lists the tools but not the skill, ask the admin to allow skills from directly added MCP servers.
+If a Team or Enterprise account lists the tools but not the skill, ask the admin to set `disableDirectMcpSkills` to `false` in managed settings.
 
 ## Codex CLI
 

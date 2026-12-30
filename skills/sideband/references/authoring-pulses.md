@@ -5,9 +5,9 @@ Draft first. Review with the user. Publish only on explicit approval.
 ## Design brief
 
 This section is the only design guidance in this skill. The other sections
-give the tool mechanics. `validate_pulse` reviews a saved draft against
-Sideband's full design checklist: where the channel has it, run it on each
-draft, show its findings to the user, and correct the draft.
+give the tool mechanics. `validate_pulse` is Sideband AI's review of a saved
+draft: where the channel has it, run it on each draft, show its suggestions to
+the user, and correct the draft.
 
 ### Start
 
@@ -136,6 +136,18 @@ delivery warnings, or
 delivers nothing until `publish_pulse`. Targeting may be omitted in a draft; it
 is required to publish.
 
+Pass a `request_key`: a unique value, such as a UUID, that you make for one
+intended draft (letters, digits and `. _ : -`, 128 at most). If the result is
+lost or your client rejects it, send the same call with the same `request_key`.
+When the first call saved the draft, the repeat creates nothing and returns the
+draft as it is now, with `already_existed: true`; `effect` says whether it is
+published or archived since. The same key with different content returns
+`conflict` with the `pulse_id` of the saved draft: change that draft with
+`update_pulse`, or use a new key for another draft. A key counts for one user in
+one channel and does not expire. If your client's tool definition has no
+`request_key`, send it anyway, and look in `list_pulses` before a retry: some
+clients remove a field that their copy of the definition does not have.
+
 Its `readiness`, which `update_pulse` also returns for the draft it saves,
 checks only the events the draft names (trigger events,
 condition `event_name` / `event_names`, the anchor of an `event_relative`
@@ -184,22 +196,28 @@ least one action on a custom completion.
 `validate_pulse` reviews the saved working draft without changing or publishing it.
 It requires the existing `mcp_il_tools` and `intelligence_layer` access gates.
 A review usually takes longer than one call waits. The call waits up to about 40 seconds;
-when the review is not done, the result has `status` `queued` or `running`, the `run`
-and a `message`, and the review continues on Sideband. A `validate_pulse` call with the
+when the review is not done, the result has only `status` `queued` or `running`, the `run`
+(`id`, `status`, `started_at`), `waited_seconds` and a `message`, and the review continues
+on Sideband. The `run` of a completed review also has `completed_at` and `reused`. A `validate_pulse` call with the
 same `channel_id`, `pulse_id` and `replaces_pulse_id` joins that review, and returns its
 result when it is done (with `run.reused` true for an hour, while the saved draft and
 the pulse's last Monitor read are unchanged). It does not start a second review. When the
 review failed, the next such call returns the failure (`upstream_error` or
 `upstream_busy`, with the `run`), and a later call runs the review again. While your
-review of the pulse runs for another saved draft, a call returns `review_in_progress`.
-When the saved draft changes after a call and before its review starts, the review does
-not run, and a call that waits for it returns `review_inputs_changed`.
+review of the pulse runs for another saved draft or another `replaces_pulse_id`, a call
+returns `review_in_progress` with the `run`.
+When the saved draft or the pulse's last Monitor read changes after a call and before its
+review starts, the review does not run, and a call that waits for it returns
+`review_inputs_changed`. For these rules, a change of the stored context counts as a change
+of the saved draft. So does a change of the app summary (below) when there is no stored
+context.
 Each `validate_pulse` review and each `monitor_pulse` read that starts or runs again is a
 model-backed run that counts toward hourly budgets for the channel, for the user and for
 all of Sideband. Its model cost also counts toward daily spending limits for the channel and
 for all of Sideband, which reset at 00:00 UTC. Over a budget or a limit the call returns
 `rate_limited` with `retry_after_seconds`, `limit_scope` (`channel`, `user` or `deployment`)
-and `limit_budget` (`runs_per_hour` or `model_spend_per_day`), and nothing runs.
+and `limit_budget` (`runs_per_hour` or `model_spend_per_day`), and nothing runs. A join, a
+reuse or a returned failure starts no run.
 A `validate_pulse` review whose model input is over Sideband's size limit returns
 `input_too_large` with `input_bytes` and `limit_bytes`, and makes no model request. When
 the stored channel context and the saved draft are over the limit, the error names the
@@ -207,7 +225,8 @@ larger in `part` (`channel_context` or `pulse_draft`) with `part_bytes`, and the
 uses no budget: shorten that part with `update_channel_context` or `update_pulse`.
 `monitor_pulse` needs a published pulse (`published: true` in `get_pulse`): active,
 paused or archived. For a pulse with `published: false`, which includes a pulse published
-with intent `inactive`, the call returns `not_published`, and nothing runs. To stop
+with intent `inactive` and a pulse created in the console and not published (archived or
+not), the call returns `not_published`, and nothing runs. To stop
 delivery and still read results, publish with intent `pause`, not `inactive`.
 A `monitor_pulse` read can take longer than one call waits. The call waits up to about 40
 seconds; when the read is not done, the result has `status` `queued` or `running`, the
@@ -219,35 +238,31 @@ published again, paused, resumed or archived; `as_of` gives the time of the meas
 and later responses are not in it. A join or a reuse starts no second read. When the read failed, the next such
 call returns the failure, and a later call runs the read again.
 The channel's `pulse_editor_v2` flag selects the new review workflow when enabled
-and the legacy review when disabled or absent. Both return the same checklist result
+and the legacy review when disabled or absent. Both return the same result
 format. This flag does not block draft creation, updates, or publication through MCP.
+When the channel has no stored context, both reviews also read the app summary that
+Sideband made from the product's public pages, if there is one, as unverified text. It does
+not change `readiness`, which checks the stored context only.
 
-The result's `items` holds only the findings that need attention. `source` tells the
-two kinds apart:
+The result gives what Sideband AI suggests, not the review's criteria:
 
-- `review`: the checklist items with the `status` `concern` or `fail`, in checklist order.
-- `structural`: Sideband's fixed checks of the draft's shape (questions, routes, path
-  length, open text, the opening question) that failed, after the review items. They are
-  of the same draft version as the review. `status` `concern` asks for a change. `status`
-  `warning` reports a valid choice with a likely cost: tell the user the cost, and change
-  the draft only if they want to. Its `suggestion` is empty.
+- `summary`: the review of the draft, with the limits of the evidence, such as a
+  measurement that was not available.
+- `suggestions`: the changes to make to the draft, the most important first. It is empty
+  when Sideband suggests no change. A suggestion holds `change` (an instruction),
+  `optional`, `question_ids` (the ids of the affected questions and completions) and
+  `ruleset_indexes` (the zero-based indexes of the affected `targeting_rulesets`).
 
-Where a structural check and a listed review item cover the same rule, `items` lists only
-the review item, and its `evidence` holds the structural check's verdict. `items` is empty
-when nothing failed. An item holds `id`, `label`, `status`, `rationale`, `evidence` (a
-list of strings), `suggestion` (a correction of the draft, or empty), `question_ids` (the
-ids of the affected questions and completions), `ruleset_indexes` (the zero-based indexes
-of the affected `targeting_rulesets`) and `source`. A structural item has empty
-`question_ids` and `ruleset_indexes`; its `rationale` describes the problem and names the
-questions when the check can. `item_counts` gives the number of items, review and
-structural, for each status (`pass`, `concern`, `fail`, `warning`, `not_applicable`,
-`not_assessed`), so the review covered more items than `items` lists. `checklist` holds
-the `version`, `title` and `hash` of the checklist.
+Show the suggestions to the user. A suggestion with `optional` true is about a valid
+choice with a likely cost, which `change` states: tell the user the cost, and change the
+draft only if they want to. The suggestions include Sideband's fixed
+checks of the draft's shape (questions, routes, path length, open text, the opening
+question). `checklist` holds the `version` of the review.
 
-A review can be incomplete: `complete` is `false` when the reviewer could not assess an
-item, which `item_counts` counts as `not_assessed`. Such an item is not in `items`.
-When Sideband's reach estimate was not computed, `reach` has `status` `not_computed` and
-its `reason` says why. An incomplete review is not a finding against the draft.
+A review can be incomplete: `complete` is `false` when the reviewer could not assess a
+part of the draft, and `summary` says which. When Sideband's reach estimate was not
+computed, `reach` has `status` `not_computed` and its `reason` says why. An incomplete
+review is not a finding against the draft.
 
 The result's `readiness` is the context readiness of the draft that was reviewed
 (`draft_version`), in the form that `create_pulse_draft` and `update_pulse` return. It
@@ -270,7 +285,9 @@ until the cap stops the pulse: `days` has `low`, `expected` and `high` (the
 days at the highest, expected and lowest response rate), and the summary
 states it. `responses` is what already counts toward the cap: the published
 pulse's responses when the draft has no unpublished changes, otherwise 0,
-because publishing a changed draft starts a new count. Tell the user this time with the
+because publishing a changed draft starts a new count. A rate that never reaches the cap
+has `null`. When the cap is reached already, `reached` is true and `days` is null. A
+draft with no `max_responses` has no `response_cap`. Tell the user this time with the
 other outlook numbers.
 `delivery` gives the people who fired a trigger and how many of them cannot
 get the pulse. Tell the user each entry in `outlook.warnings` and in `warnings` before
@@ -285,7 +302,8 @@ they publish:
   estimate can be much too low.
 - `language_not_delivered`: a tenth or more of the people who fire the trigger
   use a language that the pulse has no published translation for. They do not
-  get the pulse. `languages` lists them by language. Two choices reach them: a
+  get the pulse. `languages` lists them by language, and the entry has the counts and
+  `serve_untranslated` as fields. Two choices reach them: a
   translation (`create_pulse_translation`) in their language, or
   `serve_untranslated: true` (`update_pulse`), which shows them the pulse in its
   base language.
@@ -349,10 +367,10 @@ say so, and do not estimate it from event counts.
 The new review uses the saved appearance, configured cooldowns and sampling.
 It interprets a short learning objective using product context and observed events.
 Do not ask the user to restate these facts or supply a detailed research brief.
-Try to correct content failures and concerns within the available review budget.
-Always propose the editable draft when quality findings remain. Show those findings
-and their suggested corrections. The user can correct the draft manually.
-Quality findings do not block saving. Invalid documents and unauthorized targeting
+Try to make the suggested changes within the available review budget.
+Always propose the editable draft when suggestions remain. Show the
+suggestions. The user can correct the draft manually.
+Suggestions do not block saving. Invalid documents and unauthorized targeting
 remain errors. Saving does not publish the pulse.
 Console AI generation and refinement retain their review with the saved draft.
 The result page and editor show unresolved findings without another model call.
@@ -489,8 +507,8 @@ the fields that you change. The fields of one call work together: send
 of that kind, and `sentiment_sheet_eyebrow` with no `questions` in the call
 sets the eyebrow of the first yes/no question. A call that changes only values
 that the pulse content does not use saves nothing: for example `entry_settings`
-equal to the settings that the FAB config gives, or a `fab_title` for a sheet
-pulse. When the call also changes pulse content, the whole call is saved, those
+equal to the settings that the FAB config gives, or a `fab_title` or
+`entry_settings` for a sheet pulse. When the call also changes pulse content, the whole call is saved, those
 values with it.
 
 One exception to "the whole of it sent back unchanged saves nothing": the draft
@@ -503,7 +521,10 @@ nothing else changes.
 A question sent with no route has no route, also when it had one. A question's
 `eyebrow` is saved when its key is present; with `null` the question shows no
 eyebrow of its own, and the first yes/no question then shows
-`sentiment_sheet_eyebrow`.
+`sentiment_sheet_eyebrow`. A question sent with no `eyebrow` key keeps its saved
+eyebrow. A call that changes `sentiment_sheet_eyebrow` sets the eyebrow of the first
+yes/no question to it, also over an `eyebrow` in the call's `questions`. The canvas
+positions of questions and completions stay as saved.
 
 `authoring_pulse` has no translations and no canvas layout. The draft's
 translations are in `document` (`draft.document` in `get_pulse`), at
@@ -547,12 +568,17 @@ says whether a change is one that reach depends on. When it is true,
 who fired a trigger and how many of them each delivery limit (SDK version,
 language, opt-out) stops; it is not a reach estimate. When it is true,
 `validate_pulse` also returns `published_reach`, the estimate of the published pulse
-in the shape of `reach` and from the same moment, so the two can be compared.
+in the shape of `reach`, from the same moment and with the same `replaces_pulse_id`, so
+the two can be compared. Other pulses get no `published_reach`.
 For such a pulse, `validate_pulse` also returns `recommendation_check`: with
 `status` `compared`, each recommendation of the pulse's last `monitor_pulse` read
 (by its `id`) has an `outcome` (`carried_out`, `partly`, `not_carried_out`) and the
-ids of the `changes` that carry it out, and `beyond` lists the changes that no
-recommendation asked for; another `status` (such as `no_read`) has a `reason`.
+ids of the `changes` that carry it out (`change_ids`), with its `kind`, its `change` and a
+one-sentence `summary`. `changes` lists the draft's changes, with ids `c1`, `c2` and so on,
+and `beyond` the changes that no recommendation asked for. `read` gives the `read_at`,
+`source` and `responses_covered` of that read. Another `status` (known: `no_read`,
+`no_changes`, `invalid_draft`) has a `reason`. A new pulse and a pulse never published get
+no `recommendation_check`.
 
 Publishing changed content of a published pulse creates a replacement pulse id
 and archives the old one. Follow the returned id. A superseded id returns
@@ -674,6 +700,22 @@ Test in the Development channel, with a build that uses its key. A different
 account in the Production channel does not keep the test out of it. Turn off
 cooldown only in the Development channel.
 
+For repeat tests with the same user, an owner or admin can enable **Always
+redisplay** in **Development → Channel settings → General Settings → Edit**.
+Save the channel. The setting applies immediately to all testers and all
+pulses in that channel, including new revisions. It bypasses both cooldowns,
+previous answers, dismissals and opt-outs. Targeting, sampling, language,
+schedule and response limits still apply.
+
+Each fresh trigger can select the pulse again. If several pulses qualify,
+Sideband selects one at random. A retry reuses the original impression.
+Sideband keeps the first response and the user's history. Disable **Always
+redisplay** to apply that history and the configured cooldowns again.
+
+`debug_evaluate` reports `debug_redisplay: true` when it selects a pulse with
+this option. `opted_out` still reports the stored preference. Reach estimates
+use the normal delivery rules.
+
 `update_channel` is a mutation. Before changing `pulse_cooldown_days`: read and
 report the current value, make sure the channel is not serving real users, say
 how to put it back. Never leave cooldown disabled on a channel serving real users.
@@ -683,12 +725,9 @@ how to put it back. Never leave cooldown disabled on a channel serving real user
 A published pulse is not done until someone sees it in a build. In the
 Development channel, after the user says publish:
 
-1. Use a build with the Development channel's key and a user who has not seen
-   this pulse (a pulse shows at most once per user unless its redisplay allows more).
-   Two limits block a user who saw a pulse: the channel cooldown after any
-   pulse, and this pulse's redisplay. A lower channel cooldown alone does not
-   show a show-once pulse again to the same user. For each repeat test, prefer
-   a fresh eligible user.
+1. Use a build with the Development channel's key. Use a new eligible user
+   to test normal delivery and response storage. To test display again with
+   the same user, use **Always redisplay**.
 2. Do something that should not show it (another action, or a user outside its
    targeting): nothing appears.
 3. Do the trigger action: the pulse appears after the app's next sync, usually
@@ -705,9 +744,9 @@ Development channel, after the user says publish:
    open, test with the dialog open, with mouse and with keyboard. Report each
    input mode you did not test as not tested.
 4. Read the answer back with `list_responses`, and the delivery with
-   `get_pulse_delivery`. Do the trigger action again with the same user: nothing
-   appears.
-5. Restore any test setting you changed (cooldown), or pause the pulse, as
+   `get_pulse_delivery`. Repeat the trigger with the same user. After an
+   answer, the pulse can appear again only with **Always redisplay**.
+5. Restore any test setting you changed, or pause the pulse, as
    agreed with the user.
 
 If you cannot run the app, give the user these steps and report the pulse as
@@ -758,17 +797,23 @@ app's repository. It is read-only.
   `delivery_limits` (of the people who fired a trigger in the last 21 days, how
   many cannot get the pulse because of their platform or SDK version, their
   language, or an opt-out; the server selects none of them, so no impression
-  shows them) and serve timing (gap from app
+  shows them), `delivery_limits_warnings` and serve timing (gap from app
   foreground, tenure, gap from each condition event, which trigger fired, seconds
-  to answer). Counts and ratios only; read them against what the pulse was meant
+  to answer). `delivery_limits_warnings` has the `language_not_delivered` and
+  `client_not_supported` warnings of `validate_pulse` ("Review"), by the same rule
+  (a tenth or more of the people who fired a trigger, when 20 or more did), for the
+  measured counts. Tell the user each one, with the choices that "Review" gives. An empty
+  list means that no limit is that large, that fewer than 20 people fired a trigger, or that
+  `delivery_limits` was not computed (`status`). The other values are counts and
+  ratios only; read them against what the pulse was meant
   to ask about before calling a moment wrong. A report on a published pulse is
   cached for up to five minutes, and `computed_at` gives its age: activity after
   the report was built can be missing from it until the cache expires. Check
   answers with `list_responses`
 - For a draft saved with `create_pulse_draft` and never published,
   `get_pulse_metrics` and `get_pulse_delivery` return `pulse.published: false` and
-  describe the saved draft (`pulse.draft_version`): its name, entry kind, `delivery_warnings` and
-  `delivery_limits`. The counts are zero, because no app has received it, and the
+  describe the saved draft (`pulse.draft_version`): its name, entry kind, `delivery_warnings`,
+  `delivery_limits` and `delivery_limits_warnings`. The counts are zero, because no app has received it, and the
   report is not cached. For a pulse that is a draft with stored content (created in
   the console, or published with intent `inactive`), `pulse.published` is also false
   and the report describes the stored pulse; its counts include activity from any
@@ -778,27 +823,37 @@ app's repository. It is read-only.
   newest typed answers (free text, and text typed for a "Something else" choice)
   against the learning objective, the questions' branching and the stored context's
   `fires at exactly` for each targeted event (the objective check, takeaways, themes by response
-  id, hero responses). `objective` splits the learning objective into parts, each with
+  id, hero responses). The measurements include, for each question, its reach, its answers
+  and the time to answer. The read quotes supplied answers only. `objective` splits the learning objective into parts, each with
   the question ids that measure it. `design.answers_objective` says whether the pulse can
-  answer the objective at any response count. `evidence.verdict` comes from counts, not
+  answer the objective at any response count: it is false when a part has no question, or
+  when a route keeps the part's people from its questions. A part's `answered` is the
+  largest answered count of its questions. `evidence.verdict` comes from counts, not
   from the read: a part whose questions have fewer than `evidence.min_part_answers`
   answers is `too_few_answers`. More responses fix a count; only a changed pulse fixes
   a design. The first read stores the parts; later reads keep them until the objective
-  or the questions change. `qualitative.objective_progress` is derived from the two verdicts. `free_text` counts answers on both sides, one for each
-  question of a response. Delivery counts selections and presentations, not people.
+  or the questions change. `qualitative.objective_progress` is derived from the two verdicts. `free_text` gives how many typed answers the read covered (`included`) of how many
+  exist (`total`). Both count one answer for each question of a response; a blank answer is
+  unanswered and never counts. Delivery counts selections and presentations, not people;
+  `selected_identities` and `presented_identities` count identities.
   `stopped` is the `response_cap_reached`, `schedule_ended` or `not_started` finding
-  when an active pulse is not selected. It is null otherwise, also for a paused or
+  when an active pulse is not selected: the finding that `get_pulse_metrics` returns. It is null otherwise, also for a paused or
   archived pulse, which is never selected, and for a paused pulse at its cap or
-  past its end time. `qualitative_error` names why a
-  read is missing; the measurements stand on their own. `input_too_large` means
-  the read's model input was over Sideband's size limit and no model request was made;
-  `input_size` then names the `largest_part`. For `event_context`, shorten the stored
+  past its end time. The read states the pulse's lifecycle status. When the read is
+  missing, `qualitative` is null and `qualitative_error` names why; the measurements stand
+  on their own. `input_too_large` means the read's model input was over Sideband's size
+  limit and no model request was made; the read still counts toward the budgets.
+  `input_size` then gives `input_bytes`, `limit_bytes` and the `largest_part` with its
+  `part_bytes`. For `event_context`, shorten the stored
   context rows of the events the targeting names (`update_channel_context`); for `pulse`, a
   shorter pulse needs `update_pulse` and `publish_pulse`. `typed_answers` and
-  `measurements` are not yours to shorten. `recommendations` lists
+  `measurements` are not yours to shorten: only a higher Sideband limit fits them. `recommendations` lists
   the read's proposed changes (null when the read is missing): `id` (`r1`, `r2`, …
-  in the read's order; Sideband stores every read), `kind` (an open string),
-  `change`, `evidence` with a `source` path the server checked, and `apply_with`. A recommendation states the change in words only and carries no tool
+  in the read's order; Sideband stores every read), `kind` (known:
+  `question`, `audience`, `trigger`, `timing`, `format`, `follow_up_pulse`, `missing_event`;
+  accept others), `change`, `evidence` with a `source` path the server checked and the
+  `value` that the read saw there, and `apply_with` (`update_pulse`, `create_pulse_draft`,
+  `create_pulse_translation` or the `change_events_prompt` document). A recommendation states the change in words only and carries no tool
   input. Nothing is applied, and the read did not see the app's code
 - `list_events` / `list_observed_events` — names, exact counts, per-platform
   breakdown, metadata keys, first/last seen. `system_*` names are in

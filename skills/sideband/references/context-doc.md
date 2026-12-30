@@ -9,7 +9,9 @@ how the SDK starts, consent gating, the network allowlist, or the language
 that the SDK sends. Its Part E names who decides each of these; a decision
 with no known owner goes into the map review, not into the code.
 
-- No context stored yet (`get_channel_context` returns a null body):
+- No context stored yet (`get_channel_context` returns a null body, and it,
+  `get_channel_status`, `create_product` and a draft's `readiness` return
+  `context_note`):
   if the app's Production channel already has a context, copy it to
   the Development channel as `change_events_prompt` "Which channel
   holds the context" says. Otherwise run
